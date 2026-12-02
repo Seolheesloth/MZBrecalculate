@@ -374,7 +374,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1202-2';
+const BUILD='owner build 1202-3';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
@@ -476,8 +476,7 @@ function parseList(text){
 
 /* ---------- rows ---------- */
 function metaOf(t){return (S.target&&S.target[t])||S.meta[t]||{};}
-function priceOf(t){
-  if(S.prices[t])return {v:S.prices[t],src:'live'};
+function listPrice(t){
   const m=metaOf(t);
   if(m.p)return {v:m.p,src:'list'};
   if(m.a&&m.qty)return {v:m.a/m.qty,src:'list'};
@@ -485,6 +484,13 @@ function priceOf(t){
   if(h.p)return {v:h.p,src:'list'};
   if(h.a&&h.qty)return {v:h.a/h.qty,src:'list'};
   return null;
+}
+function listDate(){return (S.target&&S.target.__date)||S.metaDate||0;}
+function priceOf(t){
+  const live=S.prices[t]?{v:S.prices[t],src:'live'}:null;
+  const ls=listPrice(t);
+  if(live&&(!ls||(S.pricesAt||0)>=listDate()))return live;
+  return ls||live;
 }
 function diff(){
   if(!S.target)return null;
