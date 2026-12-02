@@ -374,7 +374,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1105-1';
+const BUILD='owner build 1202-1';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
@@ -411,38 +411,43 @@ function setSync(m){$('syncState').textContent=m;}
 /* ---------- parser ---------- */
 const STOP=new Set(['USD','KRW','ETF','INC','CORP','CO','LTD','PLC','NYSE','NASDAQ','AMEX','THE','AND','LLC','SA','NV','AG','ADR','CLASS','HOLDINGS','GROUP','TOTAL','CASH','PER','PBR','PSR','ROE','ROA','EPS','EV','EBITDA','PCR','PEG','GPA','NAME','TICKER']);
 function parseOneTable(lines){
-  const hi=lines.findIndex(l=>l.includes('\t')&&/티커|ticker/i.test(l));
+  const hi=lines.findIndex(l=>l.includes('\t')&&/티커|ticker|종목/i.test(l)&&/주식\s*수|수량|shares|qty|비중|금액/i.test(l));
   if(hi<0)return null;
   const H=lines[hi].split('\t').map(h=>h.replace(/\s+/g,''));
   const fi=re=>H.findIndex(h=>re.test(h));
-  const tI=fi(/티커|ticker/i), qI=fi(/주식수|수량|shares|qty/i), wI=fi(/배분비중|^비중|weight/i), aI=fi(/금액|amount/i), nI=fi(/종목명|회사명|name/i), pI=fi(/^종가|현재가|close/i);
+  let tI=fi(/^티커|ticker/i); if(tI<0)tI=fi(/^종목/);
+  const qI=fi(/주식수|보유수량|수량|shares|qty/i), wI=fi(/배분비중|^비중/), aI=fi(/배분금액|^금액|amount/i),
+        nI=fi(/종목명|회사명|^name/i), pI=fi(/^종가|^현재가|close/i);
+  if(tI<0||(qI<0&&wI<0))return null;
   const num=v=>{const x=parseFloat(String(v||'').replace(/[$,%\s+]/g,''));return isNaN(x)?null:x;};
   const rows=[];
   for(const l of lines.slice(hi+1)){
     const c=l.split('\t');
-    const m=(c[tI]||'').trim().match(/^\$?([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/);
+    const cell=(c[tI]||'').trim();
+    const m=cell.match(/^\$?([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/);
     if(!m)continue;
-    rows.push({t:m[1],qty:qI>=0?num(c[qI]):undefined,w:wI>=0?num(c[wI]):undefined,a:aI>=0?num(c[aI]):undefined,p:pI>=0?num(c[pI]):undefined,name:nI>=0?(c[nI]||'').trim():undefined});
+    let name=nI>=0?(c[nI]||'').trim():cell.slice(m[0].length).replace(/^[\s·\-–—|,]+/,'').trim();
+    rows.push({t:m[1],qty:qI>=0?num(c[qI]):undefined,w:wI>=0?num(c[wI]):undefined,a:aI>=0?num(c[aI]):undefined,p:pI>=0?num(c[pI]):undefined,name:name||undefined});
   }
   return rows.length?rows:null;
 }
 function parseTable(text){
   const blocks=text.split(/\n\s*\n/).map(b=>b.split(/\r?\n/));
-  const M=new Map();let anyQ=false;
+  const M=new Map();let anyQ=false,anyW=false;
   for(const b of blocks){
     const rows=parseOneTable(b);if(!rows)continue;
     rows.forEach(r=>{
       const o=M.get(r.t)||{t:r.t,qty:null,w:null,a:null,p:null,name:''};
       if(r.qty!==undefined&&r.qty!==null){o.qty=r4(r.qty);anyQ=true;}
-      if(r.w!=null)o.w=r.w;
+      if(r.w!=null){o.w=r.w;anyW=true;}
       if(r.a!=null)o.a=r.a;
       if(r.p!=null)o.p=r.p;
       if(r.name)o.name=r.name;
       M.set(r.t,o);
     });
   }
-  if(!anyQ)return null;
-  const out=[...M.values()].filter(r=>r.qty!=null);
+  if(!anyQ&&!anyW)return null;
+  const out=[...M.values()].filter(r=>r.qty!=null||r.w!=null);
   const tot=out.reduce((s,r)=>s+(r.a||0),0);
   out.forEach(r=>{if(r.w==null&&tot>0&&r.a!=null)r.w=Math.round(r.a/tot*1000)/10;});
   return out;
@@ -722,12 +727,12 @@ $('btnParse').onclick=()=>{
 $('btnBack').onclick=()=>{$('stepPreview').classList.add('hidden');$('stepPaste').classList.remove('hidden');};
 $('btnAddPrev').onclick=()=>{preview.push({t:'',qty:null,w:null});renderPreview();};
 function renderPreview(){
-  const miss=preview.filter(r=>r.qty==null).length, wsum=preview.reduce((s,r)=>s+(r.w||0),0);
-  $('previewInfo').innerHTML=`${preview.length}종목을 읽었습니다${wsum?`, 비중 합계 ${wsum.toFixed(1)}%`:''}. ${miss?`<b style="color:var(--sell)">수량이 비어 있는 ${miss}종목</b>을 채워 주세요.`:'숫자가 맞는지 확인하세요.'}`;
+  const miss=preview.filter(r=>r.qty==null&&r.w==null).length, wsum=preview.reduce((s,r)=>s+(r.w||0),0);
+  $('previewInfo').innerHTML=`${preview.length}종목을 읽었습니다${wsum?`, 비중 합계 ${wsum.toFixed(1)}%`:''}. ${miss?`<b style="color:var(--sell)">수량과 비중이 모두 비어 있는 ${miss}종목</b>을 채워 주세요.`:'숫자가 맞는지 확인하세요.'}`;
   markSort('data-psort',pSort);
   $('previewBody').innerHTML=preview.map((r,i)=>`<tr><td class="no">${i+1}</td>
     <td><input class="tick" value="${esc(r.t)}" data-pi="${i}" data-pf="t" aria-label="티커"></td>
-    <td style="text-align:right"><input class="q num" type="number" inputmode="decimal" step="any" min="0" value="${r.qty??''}" data-pi="${i}" data-pf="qty" aria-label="수량" ${r.qty==null?'style="border-color:var(--sell)"':''}></td>
+    <td style="text-align:right"><input class="q num" type="number" inputmode="decimal" step="any" min="0" value="${r.qty??''}" data-pi="${i}" data-pf="qty" aria-label="수량" ${(r.qty==null&&r.w==null)?'style="border-color:var(--sell)"':''}></td>
     <td style="text-align:right"><input class="q num" type="number" inputmode="decimal" step="0.01" value="${r.w??''}" data-pi="${i}" data-pf="w" aria-label="비중" style="max-width:76px"></td>
     <td class="num mut" style="text-align:right;white-space:nowrap">${r.a!=null?fmt$c(r.a):''}</td>
     <td class="x"><button class="xbtn" data-pdel="${i}" aria-label="삭제">×</button></td></tr>`).join('');
@@ -738,20 +743,22 @@ function renderPreview(){
   });
   document.querySelectorAll('[data-pdel]').forEach(b=>b.onclick=()=>{preview.splice(+b.dataset.pdel,1);renderPreview();});
 }
-function validPreview(){
+function validPreview(mode){
   const rows=preview.filter(r=>r.t);
-  if(rows.some(r=>r.qty==null)){toast('수량이 빈 종목이 있습니다');return null;}
+  if(!rows.length){toast('종목이 없습니다');return null;}
+  if(mode==='hold'&&rows.some(r=>r.qty==null)){toast('수량이 빈 종목이 있습니다');return null;}
+  if(mode!=='hold'&&rows.some(r=>r.w==null)){toast('비중이 빈 종목이 있습니다');return null;}
   return rows;
 }
 $('btnAsTarget').onclick=()=>{
-  const rows=validPreview();if(!rows)return;
-  S.target={__date:Date.now()};rows.forEach(r=>S.target[r.t]={qty:r4(r.qty),w:r.w??null,a:r.a??null,p:r.p??null,name:r.name||''});
+  const rows=validPreview('target');if(!rows)return;
+  S.target={__date:Date.now()};rows.forEach(r=>S.target[r.t]={qty:r.qty==null?null:r4(r.qty),w:r.w??null,a:r.a??null,p:r.p??null,name:r.name||''});
   S.done={};save();closeSheet();renderAll();
   document.querySelector('nav button[data-tab="trade"]').click();
   if(settings.fhKey)fetchPrices();
 };
 $('btnAsHold').onclick=()=>{
-  const rows=validPreview();if(!rows)return;
+  const rows=validPreview('hold');if(!rows)return;
   S.holdings={};rows.forEach(r=>{if(rq(r.qty)>0)S.holdings[r.t]=rq(r.qty);});S.meta=metaFrom(rows);S.metaDate=Date.now();
   save();closeSheet();renderAll();toast('현재 보유로 저장했습니다');
 };
@@ -1098,10 +1105,19 @@ const APP_URL=location.href.split('#')[0];
 function bmSrc(){
   let t=String(getSelection()).trim();
   if(!t){
+    const cellTxt=e=>{let s='';const walk=n=>{if(n.nodeType===3){s+=n.nodeValue;return;}if(n.nodeType!==1)return;const blk=/^(DIV|P|BR|LI|SPAN|SECTION|H1|H2|H3|H4|H5|H6|BUTTON)$/.test(n.nodeName);if(blk)s+=' ';n.childNodes.forEach(walk);if(blk)s+=' ';};walk(e);return s.replace(/\s+/g,' ').trim();};
     const T=[...document.querySelectorAll('table')];
-    if(T.length){
-      t=T.map(tb=>[...tb.rows].map(r=>[...r.cells].map(c=>c.textContent.replace(/\s+/g,' ').trim()).join('\t')).join('\n')).join('\n\n');
-    }else{
+    const G=[...document.querySelectorAll('[role=table],[role=grid],[role=treegrid]')];
+    const out=[];
+    T.forEach(tb=>out.push([...tb.rows].map(r=>[...r.cells].map(cellTxt).join('\t')).join('\n')));
+    G.forEach(g=>{
+      if(g.closest('table'))return;
+      const rs=[...g.querySelectorAll('[role=row]')];
+      if(rs.length<2)return;
+      out.push(rs.map(r=>[...r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]')].map(cellTxt).join('\t')).join('\n'));
+    });
+    t=out.filter(x=>x&&x.indexOf('\t')>=0).join('\n\n');
+    if(!t){
       const w=document.createTreeWalker(document.body,4),a=[];let n;
       while((n=w.nextNode())){const v=n.nodeValue.trim();if(v&&!/^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentNode.nodeName))a.push(v);}
       t=a.join('\n');
