@@ -792,7 +792,7 @@ async function doShare(code){
   const data={owner:uid,listDate:src.date,publishedAt:Date.now(),count:items.length,items};
   try{await FA.D.set(FA.D.ref(FA.db,'share/'+code),data);}
   catch(e){toast('올리지 못했습니다');$('shInfo').innerHTML+=`<br><span style="color:var(--sell)">오류: ${esc(e.code||e.message)}. Firebase 규칙에 share 칸이 있는지 확인하세요.</span>`;return;}
-  const url=location.origin+location.pathname.replace(/index\.html$/,'').replace(/\/?$/,'/')+'share.html#'+code;
+  const url=location.origin+location.pathname.replace(/[^/]*\.html$/,'').replace(/\/?$/,'/')+'share.html#'+code;
   const msg=`MZB 리밸런싱 업데이트 (${dstrI(src.date)}, ${items.length}종목)\n링크를 열고 로그인하면 내 투자금 기준으로 몇 주씩 사고팔지 나옵니다.\n${url}`;
   lastShare={url,msg};
   $('shLink').value=url;
