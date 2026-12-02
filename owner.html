@@ -374,7 +374,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1202-1';
+const BUILD='owner build 1202-2';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
@@ -424,7 +424,7 @@ function parseOneTable(lines){
   for(const l of lines.slice(hi+1)){
     const c=l.split('\t');
     const cell=(c[tI]||'').trim();
-    const m=cell.match(/^\$?([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/);
+    const m=cell.match(/^\$?([A-Z]{1,5}(?:[.\-][A-Z]{1,2})?)\b/)||cell.match(/^\$?([A-Z]{1,5})(?=[A-Z][a-z])/);
     if(!m)continue;
     let name=nI>=0?(c[nI]||'').trim():cell.slice(m[0].length).replace(/^[\s·\-–—|,]+/,'').trim();
     rows.push({t:m[1],qty:qI>=0?num(c[qI]):undefined,w:wI>=0?num(c[wI]):undefined,a:aI>=0?num(c[aI]):undefined,p:pI>=0?num(c[pI]):undefined,name:name||undefined});
@@ -1123,19 +1123,29 @@ function bmSrc(){
       t=a.join('\n');
     }
   }
-  window.open(__APP__+'#import='+encodeURIComponent(t),'_blank');
+  window.open(__APP__+'#bm=3&import='+encodeURIComponent(t),'_blank');
 }
 const BM='javascript:('+bmSrc.toString().replace('__APP__',JSON.stringify(APP_URL)).replace(/\s*\n\s*/g,'')+')();';
 $('bmLink').href=BM;
 $('bmLink').onclick=e=>{e.preventDefault();toast('클릭 말고 북마크바로 끌어다 놓으세요');};
 $('btnCopyBm').onclick=async()=>{try{await navigator.clipboard.writeText(BM);toast('코드를 복사했습니다');}catch(e){prompt('아래 코드를 복사하세요',BM);}};
+const BM_VER=3;
 function checkImport(){
-  if(!location.hash.startsWith('#import='))return;
-  let txt='';try{txt=decodeURIComponent(location.hash.slice(8));}catch(e){}
+  const h=location.hash||'';
+  let ver=0,txt='';
+  const m=h.match(/^#bm=(\d+)&import=([\s\S]*)$/);
+  if(m){ver=+m[1];txt=m[2];}
+  else if(h.indexOf('#import=')===0){ver=1;txt=h.slice(8);}
+  else return;
+  try{txt=decodeURIComponent(txt);}catch(e){}
   history.replaceState(null,'',APP_URL);
   if(!txt)return;
   openSheet(Object.keys(S.holdings).length?'target':'hold');
   $('pasteBox').value=txt;$('btnParse').click();
+  if(ver<BM_VER){
+    const p=$('previewInfo');
+    if(p)p.innerHTML='<b style="color:var(--sell)">북마크가 예전 버전입니다.</b> 설정 탭에서 북마크를 다시 만든 뒤 사용하세요. 그 전까지는 종목이 잘못 읽힐 수 있습니다.<br>'+p.innerHTML;
+  }
 }
 window.addEventListener('hashchange',checkImport);
 /* ---------- version tag ---------- */
