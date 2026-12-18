@@ -140,11 +140,15 @@ body.resizing{cursor:col-resize;user-select:none}
 .pos .ck{display:grid;place-items:center}
 .pos .check{width:28px;height:28px}
 .pos.done .check{background:var(--ink);border-color:var(--ink);color:var(--surface)}
-.sortbar{display:flex;align-items:center;gap:4px;margin:16px 2px 8px;font-size:13px;color:var(--muted)}
+.sortbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:16px 2px 8px;font-size:13px;color:var(--muted)}
+.sortbar button{white-space:nowrap}
+@media (max-width:480px){.sortbar>span{flex:0 0 100%;margin-bottom:2px}}
 .sortbar span{margin-right:4px}
 .sortbar button{border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:13px;padding:4px 10px;border-radius:6px;cursor:pointer}
 .sortbar button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 td.mut{color:var(--muted);font-size:14px}
+.shot-tbl{min-width:0!important;width:100%}
+@media (max-width:480px){.shot-tbl th,.shot-tbl td{padding-left:6px;padding-right:6px}.shot-tbl .tk{font-size:14px!important}}
 .tbl table{min-width:440px}
 th{white-space:nowrap}
 input.q{min-width:76px}
@@ -232,6 +236,14 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
       <tbody id="holdBody"></tbody>
     </table></div></div>
     <div class="card" style="margin-top:12px">
+      <h2>현금</h2>
+      <p class="help">증권사 계좌의 Cash / SPAXX 잔액입니다. 시드 금액에는 포함되지 않고 따로 표시만 합니다.</p>
+      <div style="display:flex;gap:8px;align-items:center"><span style="font-size:20px;font-weight:700">$</span>
+        <input id="cashIn" class="num" inputmode="decimal" style="font-size:20px;font-weight:700;max-width:200px" placeholder="0.00"></div>
+      <div class="row-actions" style="margin-top:10px"><button class="btn primary small" id="btnCash">저장</button></div>
+      <p class="status" id="cashAt"></p>
+    </div>
+    <div class="card" style="margin-top:12px">
       <h2>변경 기록</h2>
       <ul class="hist" id="histList"></ul>
     </div>
@@ -253,7 +265,9 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
       <p class="help">운영자 리스트의 비중을 이 금액에 맞춰 종목별 수량으로 환산합니다. 운영자가 운용하는 금액과는 무관합니다.</p>
       <div style="display:flex;gap:8px;align-items:center"><span style="font-size:20px;font-weight:700">$</span>
         <input id="seedIn" class="num" inputmode="decimal" style="font-size:20px;font-weight:700;max-width:220px" placeholder="100000"></div>
-      <div class="row-actions" style="margin-top:10px"><button class="btn primary small" id="btnSeed">저장</button></div>
+      <div class="row-actions" style="margin-top:10px"><button class="btn primary small" id="btnSeed">저장</button>
+        <button class="btn small" id="btnSeedFromVal">주식 평가액으로</button>
+        <button class="btn small" id="btnSeedFromTot">주식+현금으로</button></div>
     </div>
     <div class="card">
       <h2>기존 계산기에서 보유 가져오기</h2>
@@ -311,10 +325,23 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
     </div>
     <p class="status" id="shotStatus"></p>
     <div id="shotResult" class="hidden">
-      <div class="tbl" style="margin-top:8px"><div class="tbl-scroll"><table>
+      <div class="tbl" style="margin-top:8px"><div class="tbl-scroll"><table class="shot-tbl">
         <thead><tr><th class="no"></th><th>종목</th><th style="text-align:right">기존</th><th style="text-align:right">읽은 값</th><th></th></tr></thead>
         <tbody id="shotBody"></tbody>
       </table></div></div>
+      <div class="card" style="margin-top:10px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:13px;color:var(--muted)">현금 (Cash / SPAXX)</span>
+          <span style="font-size:18px;font-weight:700">$</span>
+          <input id="shotCash" class="num" inputmode="decimal" style="max-width:150px;font-weight:700">
+        </div>
+        <p class="status" id="shotCalc" style="margin-top:8px"></p>
+        <div class="sortbar" style="margin:10px 0 0"><span>적용할 때 시드를</span>
+          <button data-sm="stock">주식 평가액</button>
+          <button data-sm="total">주식+현금</button>
+          <button data-sm="none">그대로</button>
+        </div>
+      </div>
     </div>
     <div class="foot">
       <button class="btn" data-close-shot>닫기</button>
@@ -374,14 +401,14 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1202-3';
+const BUILD='owner build 1218-2';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
 
 /* ---------- state ---------- */
 const LS_KEY='mzbOwner:v1', LS_SET='mzbOwner:settings';
-const blank=()=>({seed:0,holdings:{},meta:{},metaDate:0,target:null,done:{},prices:{},history:[],updatedAt:0});
+const blank=()=>({seed:0,cash:0,cashAt:0,holdings:{},meta:{},metaDate:0,target:null,done:{},prices:{},history:[],updatedAt:0});
 let S=blank();
 let settings={fhKey:'',fbCfg:'',dec:2,tsort:'t'};
 let fb=null; // {db, ref, set}
@@ -475,6 +502,12 @@ function parseList(text){
 }
 
 /* ---------- rows ---------- */
+const toM=v=>Math.max(0,Math.round((parseFloat(String(v==null?'':v).replace(/[$,\s]/g,''))||0)*100)/100);
+function stockValue(h){
+  h=h||S.holdings; let sum=0,miss=0,live=0,n=0;
+  Object.keys(h).forEach(t=>{const p=priceOf(t);if(!p){miss++;return;}n++;sum+=r4(h[t])*p.v;if(p.src==='live')live++;});
+  return {sum,miss,live,n};
+}
 function metaOf(t){return (S.target&&S.target[t])||S.meta[t]||{};}
 function listPrice(t){
   const m=metaOf(t);
@@ -604,7 +637,7 @@ function renderTrade(){
     const live=acts.every(r=>priceOf(r.t).src==='live');
     const b=buys.reduce((s,r)=>s+r.d*priceOf(r.t).v,0), sl=sells.reduce((a,r)=>a-r.d*priceOf(r.t).v,0);
     money=`<div class="money num"><div>매도 대금<strong>${fmt$(sl)}</strong></div><div>매수 필요<strong>${fmt$(b)}</strong></div><div>현금 변화<strong style="color:var(${sl-b>=0?'--buy':'--sell'})">${sl-b>=0?'+':''}${fmt$(sl-b)}</strong></div></div>
-      <p class="meta" style="margin-top:6px">${live?'실시간 시세 기준':'리스트의 종가 기준, 시세 불러오기로 실시간 반영'}</p>`;
+      <p class="meta" style="margin-top:6px">${live?'실시간 시세 기준':'리스트의 종가 기준, 시세 불러오기로 실시간 반영'}${S.cash?` · 매매 후 예상 현금 ${fmt$c((+S.cash||0)+sl-b)}`:''}</p>`;
   }
   const date=S.target.__date?new Date(S.target.__date):null;
   const nT=Object.keys(S.target).filter(t=>t!=='__date').length;
@@ -683,6 +716,7 @@ function applyTarget(){
   S.holdings=nh;S.target=null;S.done={};save();renderAll();toast('보유 수량을 갱신했습니다');
 }
 function renderHold(){
+  setCashUI();
   const ts=Object.keys(S.holdings).map(t=>({t,qty:+S.holdings[t],w:S.meta[t]?.w??null,a:S.meta[t]?.a??null})).sort((a,b)=>cmp(a,b,hSort.k,hSort.d)).map(o=>o.t);markSort('data-hsort',hSort);
   $('holdBody').innerHTML=ts.length?ts.map((t,n)=>`<tr><td class="no">${n+1}</td><td><span class="tk" style="font-size:15px">${esc(t)}</span></td><td class="num mut" style="text-align:right">${S.meta[t]?.w!=null?S.meta[t].w+'%':''}</td><td class="num mut" style="text-align:right">${S.meta[t]?.a!=null?fmt$c(S.meta[t].a):''}</td>
     <td style="text-align:right"><input class="q num" type="number" inputmode="decimal" step="any" min="0" value="${S.holdings[t]}" data-hold="${esc(t)}" aria-label="${esc(t)} 수량"></td>
@@ -693,13 +727,12 @@ function renderHold(){
   $('histList').innerHTML=S.history.length?S.history.map(e=>`<li><span class="num">${new Date(e.at).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric',day:'numeric'})}</span> 매수 ${e.buy}, 매도 ${e.sell}${(e.added||[]).length?` / 편입 ${(e.added||[]).join(' ')}`:''}${(e.removed||[]).length?` / 편출 ${(e.removed||[]).join(' ')}`:''}</li>`).join(''):'<li style="list-style:none;margin-left:-18px;color:var(--muted)">아직 기록이 없습니다.</li>';
 }
 function renderBal(){
-  const box=$('balBox'), ts=Object.keys(S.holdings);
-  if(!ts.length){box.classList.add('hidden');return;}
-  let sum=0,miss=0,live=0;
-  ts.forEach(t=>{const p=priceOf(t);if(!p){miss++;return;}sum+=r4(S.holdings[t])*p.v;if(p.src==='live')live++;});
-  const n=ts.length-miss;
+  const box=$('balBox'), ts=Object.keys(S.holdings), cash=+S.cash||0;
+  if(!ts.length&&!cash){box.classList.add('hidden');return;}
+  const {sum,miss,live,n}=stockValue();
   const src=!n?'가격 정보 없음':live===n?`실시간 시세${S.pricesAt?' '+relTime(S.pricesAt):''}`:live?'실시간 시세와 리스트 종가':'리스트 종가 기준';
-  box.innerHTML=`<div><div class="lbl">현재 평가 잔고</div><div class="v num">${n?fmt$c(sum):'—'}</div></div>
+  box.innerHTML=`<div><div class="lbl">현재 평가 잔고 (주식)</div><div class="v num">${n?fmt$c(sum):'—'}</div>
+      ${cash?`<div class="lbl num" style="margin-top:3px">현금 ${fmt$c(cash)} · 합계 ${n?fmt$c(sum+cash):'—'}</div>`:''}</div>
     <div class="src">${src}${miss?`<br>${miss}종목 가격 없음`:''}</div>`;
   box.classList.remove('hidden');
 }
@@ -813,16 +846,17 @@ const LEDGER_CFG={apiKey:"AIzaSyCJ5tNeBsRTd72OUelSGm_dRKu3uo-V7q4",authDomain:"p
 const SHOT_PROMPT=`첨부된 이미지는 미국 증권 계좌 앱의 보유 종목(holdings/positions) 화면 스크린샷입니다.
 화면에 보이는 종목과 보유 주식 수만 아래 JSON 형식으로만 답하세요. 다른 설명, 코드블록 표시, 인사말은 절대 포함하지 마세요.
 
-형식: {"holdings":[{"ticker":"티커심볼","name":"종목명","quantity":숫자}]}
+형식: {"holdings":[{"ticker":"티커심볼","name":"종목명","quantity":숫자}],"cash":숫자}
 
 규칙:
 - ticker: AAPL, NVDA 같은 티커 심볼. 화면에 티커가 없고 회사명만 있으면 빈 문자열로 두고 name만 채우세요.
 - quantity: 보유 주식 수(Quantity, Shares). 소수점 주식(예: 3.4567주)이면 소수점을 그대로 유지하세요.
 - 평가금액, 단가, 손익, 비중은 넣지 마세요. 수량만 필요합니다.
-- 현금(Cash, Core position, 예수금)은 종목이 아니므로 넣지 마세요.
+- cash: 현금성 자산의 달러 금액 합계. Cash, Cash Available to Trade, Core Position, SPAXX, FDRXX, FZFXX, 예수금, 머니마켓(MMF) 같은 줄의 평가금액(Current Value / Market Value)을 모두 더해 숫자 하나로 넣으세요. 주식 수가 아니라 달러 금액입니다. 화면에 현금 항목이 없으면 cash는 null로 두세요.
+- SPAXX, FDRXX, FZFXX, Core Position, Cash 같은 현금성 항목은 종목이 아니므로 holdings 배열에는 절대 넣지 마세요.
 - 수량을 확실히 읽을 수 없는 줄은 아예 빼세요.
 - 달러 기호와 콤마는 제외하고 숫자만 넣으세요.`;
-let VA=null, shotRead={}, shotBusy=false;
+let VA=null, shotRead={}, shotCash=null, shotBusy=false, shotSeedMode='stock';
 async function visionAuth(){
   if(VA&&VA.auth.currentUser)return VA.auth.currentUser;
   $('shotStatus').textContent='원장 앱 계정으로 로그인 중…';
@@ -870,12 +904,15 @@ async function readShot(file){
   const parsed=JSON.parse(raw);
   const arr=Array.isArray(parsed)?parsed:(parsed.holdings||[]);
   if(!Array.isArray(arr))throw new Error('형식 오류');
+  const CASHT=/^(SPAXX|FDRXX|FZFXX|FDLXX|SPRXX|CASH|USD)$/;
   const out={};
   arr.forEach(h=>{
     const t=cleanT(h.ticker||h.name||'');const q=Number(h.quantity);
-    if(t&&isFinite(q)&&q>0)out[t]=r4(q);
+    if(t&&!CASHT.test(t)&&isFinite(q)&&q>0)out[t]=r4(q);
   });
-  return out;
+  const cv=parsed?parsed.cash:null;
+  const c=(cv==null||cv==='')?NaN:Number(cv);
+  return {h:out,cash:isFinite(c)&&c>=0?Math.round(c*100)/100:null};
 }
 async function handleShots(files){
   if(shotBusy)return;
@@ -886,10 +923,11 @@ async function handleShots(files){
     for(let i=0;i<list.length;i++){
       $('shotStatus').textContent=`읽는 중… (${i+1}/${list.length})`;
       const got=await readShot(list[i]);
-      Object.assign(shotRead,got);
+      Object.assign(shotRead,got.h);
+      if(got.cash!=null)shotCash=got.cash;
     }
     const n=Object.keys(shotRead).length;
-    $('shotStatus').textContent=n?`${n}종목을 읽었습니다. 아래에서 확인하고 적용하세요.`:'종목을 찾지 못했습니다. 보유 목록이 보이게 다시 캡처해 주세요.';
+    $('shotStatus').textContent=n?`${n}종목${shotCash!=null?`과 현금 ${fmt$c(shotCash)}`:''}을 읽었습니다.${shotCash==null?' 현금 항목은 찾지 못했습니다.':''} 아래에서 확인하고 적용하세요.`:'종목을 찾지 못했습니다. 보유 목록이 보이게 다시 캡처해 주세요.';
     renderShot();
   }catch(e){$('shotStatus').textContent='읽지 못했습니다: '+((e&&e.message)||e);}
   shotBusy=false;
@@ -905,9 +943,25 @@ function renderShot(){
       <td class="x"><button class="xbtn" data-shotdel="${esc(t)}" aria-label="제외">×</button></td></tr>`;
   }).join('');
   $('shotBody').querySelectorAll('[data-shotdel]').forEach(b=>b.onclick=()=>{delete shotRead[b.dataset.shotdel];renderShot();});
+  $('shotCash').value=shotCash==null?(S.cash||''):shotCash;
+  renderCalc();
 }
+function renderCalc(){
+  const merged=Object.assign({},S.holdings,shotRead);
+  const sv=stockValue(merged), cash=toM($('shotCash').value), ok=sv.miss===0&&sv.n>0;
+  if(!ok)shotSeedMode='none';
+  const want=shotSeedMode==='total'?sv.sum+cash:shotSeedMode==='stock'?sv.sum:null;
+  $('shotCalc').innerHTML=`주식 평가액 <b class="num">${sv.n?fmt$c(sv.sum):'—'}</b> · 현금 <b class="num">${fmt$c(cash)}</b> · 합계 <b class="num">${sv.n?fmt$c(sv.sum+cash):'—'}</b>`
+    +(sv.miss?`<br><span style="color:var(--sell)">가격을 모르는 ${sv.miss}종목이 있어 시드를 자동으로 맞출 수 없습니다. 닫고 “시세 불러오기”를 먼저 눌러 주세요.</span>`
+            :`<br>시드 ${fmt$c(S.seed||0)}${want==null?' (그대로)':` → <b>${fmt$c(want)}</b>`}`);
+  document.querySelectorAll('[data-sm]').forEach(b=>{
+    b.setAttribute('aria-pressed',b.dataset.sm===shotSeedMode);
+    b.disabled=!ok&&b.dataset.sm!=='none';
+  });
+}
+document.querySelectorAll('[data-sm]').forEach(b=>b.onclick=()=>{shotSeedMode=b.dataset.sm;renderCalc();});
 function openShot(){
-  shotRead={};$('shotStatus').textContent='';$('shotResult').classList.add('hidden');$('shotBody').innerHTML='';
+  shotRead={};shotCash=null;shotSeedMode='stock';$('shotCash').value=S.cash||'';$('shotStatus').textContent='';$('shotResult').classList.add('hidden');$('shotBody').innerHTML='';
   $('shotSheet').classList.add('open');setTimeout(()=>$('shotDrop').focus(),50);
 }
 function closeShot(){$('shotSheet').classList.remove('open');}
@@ -922,21 +976,45 @@ document.addEventListener('paste',e=>{
   if(files.length){e.preventDefault();handleShots(files);}
 });
 function applyShot(replaceAll){
-  const ts=Object.keys(shotRead);
-  if(!ts.length){toast('읽은 종목이 없습니다');return;}
-  if(replaceAll){
+  const ts=Object.keys(shotRead), cashRaw=String($('shotCash').value).trim(), cash=toM(cashRaw);
+  if(!ts.length&&!cashRaw){toast('읽은 내용이 없습니다');return;}
+  if(replaceAll&&ts.length){
     const gone=Object.keys(S.holdings).filter(t=>!(t in shotRead));
     if(gone.length&&!confirm(`읽히지 않은 ${gone.length}종목(${gone.slice(0,5).join(', ')}${gone.length>5?'…':''})을 삭제할까요?`))return;
     S.holdings={};
   }
   ts.forEach(t=>{S.holdings[t]=shotRead[t];});
-  save();renderAll();closeShot();toast(`${ts.length}종목을 반영했습니다`);
+  const cashChanged=cashRaw!==''&&(shotCash!=null||cash!==(+S.cash||0));
+  if(cashChanged){S.cash=cash;S.cashAt=Date.now();}
+  const sv=stockValue();
+  let msg=`${ts.length}종목 반영`;
+  if(shotSeedMode!=='none'&&sv.miss===0&&sv.n>0){
+    S.seed=Math.round((sv.sum+(shotSeedMode==='total'?cash:0))*100)/100;
+    msg+=` · 시드 ${fmt$c(S.seed)}`;
+  }
+  if(cashChanged)msg+=` · 현금 ${fmt$c(cash)}`;
+  save();setSeedUI();setCashUI();renderAll();closeShot();toast(msg);
 }
+$('shotCash').oninput=()=>renderCalc();
 $('btnShotApply').onclick=()=>applyShot(false);
 $('btnShotReplace').onclick=()=>applyShot(true);
 
 /* ---------- seed / import ---------- */
 function setSeedUI(){$('seedIn').value=S.seed||'';}
+function setCashUI(){
+  if(!$('cashIn'))return;
+  $('cashIn').value=S.cash||'';
+  $('cashAt').textContent=S.cashAt?`${new Date(S.cashAt).toLocaleDateString('ko-KR',{month:'long',day:'numeric'})} 기준`:'';
+}
+$('btnCash').onclick=()=>{S.cash=toM($('cashIn').value);S.cashAt=Date.now();save();setCashUI();renderAll();toast('현금을 저장했습니다');};
+function seedFrom(withCash){
+  const sv=stockValue();
+  if(!sv.n||sv.miss){toast('가격을 모르는 종목이 있습니다. 시세 불러오기를 먼저 눌러 주세요');return;}
+  S.seed=Math.round((sv.sum+(withCash?(+S.cash||0):0))*100)/100;
+  save();setSeedUI();renderAll();toast(`시드를 ${fmt$c(S.seed)}로 맞췄습니다`);
+}
+$('btnSeedFromVal').onclick=()=>seedFrom(false);
+$('btnSeedFromTot').onclick=()=>seedFrom(true);
 $('btnSeed').onclick=()=>{
   const a=parseFloat(String($('seedIn').value).replace(/[$,\s]/g,''));
   if(!(a>0)){toast('금액을 확인해 주세요');return;}
@@ -1077,7 +1155,7 @@ async function initFBInner(){
           S=Object.assign(blank(),v);
           ['holdings','meta','done','prices'].forEach(k=>{S[k]=S[k]||{};});S.history=S.history||[];
           try{localStorage.setItem(LS_KEY,JSON.stringify(S));}catch(e){}
-          pullShared();setSeedUI();renderAll();
+          pullShared();setSeedUI();setCashUI();renderAll();
         }else if((v.updatedAt||0)<(S.updatedAt||0)){save();}
         if(v.shared){S.shared=v.shared;pullShared();}
         if(settings.fhKey&&!(v.shared&&v.shared.fhKey))pushShared();
@@ -1186,7 +1264,7 @@ async function loadVersion(){
   }catch(e){}
 }
 $('buildTag').textContent=BUILD;
-setSeedUI();
+setSeedUI();setCashUI();
 initFB();
 loadVersion();
 try{renderAll();}catch(e){showErr((e&&e.message)||e);console.error(e);}
