@@ -402,7 +402,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1218-5';
+const BUILD='owner build 1218-6';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
@@ -1281,6 +1281,13 @@ async function loadVersion(){
     tag.title=msg+' ('+when.toLocaleString('ko-KR')+')';
     const loaded=new Date(document.lastModified);
     if(!isNaN(loaded)&&when-loaded>90000){
+      const url=APP_URL.split('?')[0]+'?v='+Date.now();
+      let tried='';try{tried=sessionStorage.getItem('mzbReload')||'';}catch(e){}
+      if(tried!==String(+when)){
+        try{sessionStorage.setItem('mzbReload',String(+when));}catch(e){}
+        tag.innerHTML=`${esc(label)}<small>새 버전 불러오는 중…</small>`;
+        location.replace(url);return;
+      }
       const b=document.createElement('button');b.className='ver-new';b.textContent='새 버전 있음, 새로고침';
       b.onclick=()=>{location.href=APP_URL.split('?')[0]+'?v='+Date.now();};
       tag.parentNode.insertBefore(b,tag.nextSibling);
