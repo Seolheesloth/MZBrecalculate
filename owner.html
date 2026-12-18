@@ -237,7 +237,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
     </table></div></div>
     <div class="card" style="margin-top:12px">
       <h2>현금</h2>
-      <p class="help">증권사 계좌의 Cash / SPAXX 잔액입니다. 시드 금액에는 포함되지 않고 따로 표시만 합니다.</p>
+      <p class="help">증권사 계좌의 Cash / SPAXX 잔액입니다. 스크린샷에 Pending activity(미결제)가 있으면 그만큼 뺀 금액이 들어갑니다. 시드 금액에는 포함되지 않고 따로 표시만 합니다.</p>
       <div style="display:flex;gap:8px;align-items:center"><span style="font-size:20px;font-weight:700">$</span>
         <input id="cashIn" class="num" inputmode="decimal" style="font-size:20px;font-weight:700;max-width:200px" placeholder="0.00"></div>
       <div class="row-actions" style="margin-top:10px"><button class="btn primary small" id="btnCash">저장</button></div>
@@ -331,7 +331,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
       </table></div></div>
       <div class="card" style="margin-top:10px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-size:13px;color:var(--muted)">현금 (Cash / SPAXX)</span>
+          <span style="font-size:13px;color:var(--muted)">현금 (미결제 반영)</span>
           <span style="font-size:18px;font-weight:700">$</span>
           <input id="shotCash" class="num" inputmode="decimal" style="max-width:150px;font-weight:700">
         </div>
@@ -401,7 +401,7 @@ label.fld{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 
 <script>
 /* ---------- build & error capture ---------- */
-const BUILD='owner build 1218-2';
+const BUILD='owner build 1218-4';
 function showErr(msg){try{const b=document.getElementById('errBox');b.classList.remove('hidden');b.textContent='오류: '+msg+' ('+BUILD+')';}catch(e){}}
 window.addEventListener('error',e=>showErr((e.message||'unknown')+(e.lineno?' @'+e.lineno:'')));
 window.addEventListener('unhandledrejection',e=>showErr('promise: '+((e.reason&&(e.reason.code||e.reason.message))||e.reason)));
@@ -646,7 +646,7 @@ function renderTrade(){
     <p class="meta">${[`시드 ${fmt$c(S.seed)}`,`새 리스트 ${nT}종목`,nNew?`신규 편입 ${nNew}`:'',nOut?`편출 ${nOut}`:'',act?`완료 ${nDone}/${act}`:'',date?`${date.toLocaleDateString('ko-KR',{month:'long',day:'numeric'})} 입력`:''].filter(Boolean).join(', ')}</p>
     ${money}</div>${sortBar()}
     <div class="list">${posHead()}${rows.map((r,i)=>posHTML(r,i,false)).join('')}</div>
-    <div class="apply-bar"><button class="btn primary" id="btnApply">매매 끝 — 보유 수량 갱신</button></div>`;
+    <div class="apply-bar"><button class="btn primary" id="btnApply">${act&&nDone>0&&nDone<act?`체크한 ${nDone}종목만 반영하고 마치기`:'매매 끝 — 보유 수량 갱신'}</button></div>`;
   v.innerHTML=h;
   v.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const t=b.dataset.done;S.done[t]=!S.done[t];if(!S.done[t])delete S.done[t];save();renderTrade();});
   $('btnApply').onclick=applyTarget;
@@ -706,14 +706,30 @@ document.querySelectorAll('[data-hsort]').forEach(b=>b.onclick=()=>{nextSort(hSo
 /* ---------- render ---------- */
 function applyTarget(){
   const rows=diff();if(!rows)return;
-  const act=rows.filter(r=>r.kind!=='same'), pending=act.filter(r=>!S.done[r.t]).length;
-  if(pending&&!confirm(`아직 체크 안 한 종목이 ${pending}개 있습니다. 그래도 목표 수량대로 보유를 갱신할까요?`))return;
-  const nh={};rows.forEach(r=>{if(r.tg&&r.tg>0)nh[r.t]=r.tg;else if(r.kind==='na'&&r.cur>0)nh[r.t]=r.cur;});
-  S.history.unshift({at:Date.now(),buy:act.filter(r=>r.d>0).length,sell:act.filter(r=>r.d<0).length,
-    added:act.filter(r=>r.tag==='new').map(r=>r.t),removed:act.filter(r=>r.tag==='out').map(r=>r.t)});
+  const act=rows.filter(r=>r.kind==='buy'||r.kind==='sell');
+  const dn=act.filter(r=>S.done[r.t]), skip=act.filter(r=>!S.done[r.t]);
+  if(!act.length&&!confirm('바꿀 종목이 없습니다. 이 리스트를 끝내고 대기 화면으로 돌아갈까요?'))return;
+  if(skip.length){
+    const names=skip.slice(0,6).map(r=>r.t).join(', ')+(skip.length>6?' 외':'');
+    if(!confirm(`체크하지 않은 ${skip.length}종목(${names})은 매매하지 않은 것으로 보고 지금 보유 수량을 그대로 둡니다.\n체크한 ${dn.length}종목만 새 수량으로 갱신할까요?`))return;
+  }
+  const nh={};
+  rows.forEach(r=>{
+    let q;
+    if(r.kind==='buy'||r.kind==='sell')q=S.done[r.t]?r.tg:r.cur;
+    else if(r.kind==='na')q=r.cur;
+    else q=r.tg;
+    q=r4(q||0); if(q>0)nh[r.t]=q;
+  });
+  S.history.unshift({at:Date.now(),buy:dn.filter(r=>r.d>0).length,sell:dn.filter(r=>r.d<0).length,
+    added:dn.filter(r=>r.tag==='new').map(r=>r.t),removed:dn.filter(r=>r.tag==='out').map(r=>r.t),
+    skipped:skip.map(r=>r.t)});
   S.history=S.history.slice(0,12);
-  S.meta=metaFrom(Object.entries(S.target).filter(([t])=>t!=='__date').map(([t,v])=>Object.assign({t},v)));S.metaDate=S.target.__date||Date.now();
-  S.holdings=nh;S.target=null;S.done={};save();renderAll();toast('보유 수량을 갱신했습니다');
+  const nm=metaFrom(Object.entries(S.target).filter(([t])=>t!=='__date').map(([t,v])=>Object.assign({t},v)));
+  Object.keys(nh).forEach(t=>{if(!nm[t]&&S.meta[t])nm[t]=S.meta[t];});
+  S.meta=nm;S.metaDate=S.target.__date||Date.now();
+  S.holdings=nh;S.target=null;S.done={};save();renderAll();
+  toast(skip.length?`체크한 ${dn.length}종목만 갱신했습니다`:'보유 수량을 갱신했습니다');
 }
 function renderHold(){
   setCashUI();
@@ -724,7 +740,7 @@ function renderHold(){
     :`<tr><td colspan="6" style="color:var(--muted);padding:16px 10px">입력된 종목이 없습니다.</td></tr>`;
   document.querySelectorAll('[data-hold]').forEach(i=>i.onchange=()=>{S.holdings[i.dataset.hold]=toQ(i.value);save();renderTrade();});
   document.querySelectorAll('[data-delhold]').forEach(b=>b.onclick=()=>{delete S.holdings[b.dataset.delhold];save();renderAll();});
-  $('histList').innerHTML=S.history.length?S.history.map(e=>`<li><span class="num">${new Date(e.at).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric',day:'numeric'})}</span> 매수 ${e.buy}, 매도 ${e.sell}${(e.added||[]).length?` / 편입 ${(e.added||[]).join(' ')}`:''}${(e.removed||[]).length?` / 편출 ${(e.removed||[]).join(' ')}`:''}</li>`).join(''):'<li style="list-style:none;margin-left:-18px;color:var(--muted)">아직 기록이 없습니다.</li>';
+  $('histList').innerHTML=S.history.length?S.history.map(e=>`<li><span class="num">${new Date(e.at).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric',day:'numeric'})}</span> 매수 ${e.buy}, 매도 ${e.sell}${(e.added||[]).length?` / 편입 ${(e.added||[]).join(' ')}`:''}${(e.removed||[]).length?` / 편출 ${(e.removed||[]).join(' ')}`:''}${(e.skipped||[]).length?` / 보류 ${(e.skipped||[]).join(' ')}`:''}</li>`).join(''):'<li style="list-style:none;margin-left:-18px;color:var(--muted)">아직 기록이 없습니다.</li>';
 }
 function renderBal(){
   const box=$('balBox'), ts=Object.keys(S.holdings), cash=+S.cash||0;
@@ -846,7 +862,7 @@ const LEDGER_CFG={apiKey:"AIzaSyCJ5tNeBsRTd72OUelSGm_dRKu3uo-V7q4",authDomain:"p
 const SHOT_PROMPT=`첨부된 이미지는 미국 증권 계좌 앱의 보유 종목(holdings/positions) 화면 스크린샷입니다.
 화면에 보이는 종목과 보유 주식 수만 아래 JSON 형식으로만 답하세요. 다른 설명, 코드블록 표시, 인사말은 절대 포함하지 마세요.
 
-형식: {"holdings":[{"ticker":"티커심볼","name":"종목명","quantity":숫자}],"cash":숫자}
+형식: {"holdings":[{"ticker":"티커심볼","name":"종목명","quantity":숫자}],"cash":숫자,"pending":숫자}
 
 규칙:
 - ticker: AAPL, NVDA 같은 티커 심볼. 화면에 티커가 없고 회사명만 있으면 빈 문자열로 두고 name만 채우세요.
@@ -854,9 +870,11 @@ const SHOT_PROMPT=`첨부된 이미지는 미국 증권 계좌 앱의 보유 종
 - 평가금액, 단가, 손익, 비중은 넣지 마세요. 수량만 필요합니다.
 - cash: 현금성 자산의 달러 금액 합계. Cash, Cash Available to Trade, Core Position, SPAXX, FDRXX, FZFXX, 예수금, 머니마켓(MMF) 같은 줄의 평가금액(Current Value / Market Value)을 모두 더해 숫자 하나로 넣으세요. 주식 수가 아니라 달러 금액입니다. 화면에 현금 항목이 없으면 cash는 null로 두세요.
 - SPAXX, FDRXX, FZFXX, Core Position, Cash 같은 현금성 항목은 종목이 아니므로 holdings 배열에는 절대 넣지 마세요.
+- pending: "Pending activity"(미결제 / 미정산) 줄의 금액. 화면에 -$445.59 처럼 음수로 적혀 있으면 -445.59 처럼 부호를 그대로 살려서 넣으세요. 그런 줄이 없으면 null.
+- pending은 종목이 아니므로 holdings 배열에는 넣지 마세요.
 - 수량을 확실히 읽을 수 없는 줄은 아예 빼세요.
 - 달러 기호와 콤마는 제외하고 숫자만 넣으세요.`;
-let VA=null, shotRead={}, shotCash=null, shotBusy=false, shotSeedMode='stock';
+let VA=null, shotRead={}, shotCash=null, shotCashG=null, shotPend=null, shotBusy=false, shotSeedMode='stock';
 async function visionAuth(){
   if(VA&&VA.auth.currentUser)return VA.auth.currentUser;
   $('shotStatus').textContent='원장 앱 계정으로 로그인 중…';
@@ -910,9 +928,9 @@ async function readShot(file){
     const t=cleanT(h.ticker||h.name||'');const q=Number(h.quantity);
     if(t&&!CASHT.test(t)&&isFinite(q)&&q>0)out[t]=r4(q);
   });
-  const cv=parsed?parsed.cash:null;
-  const c=(cv==null||cv==='')?NaN:Number(cv);
-  return {h:out,cash:isFinite(c)&&c>=0?Math.round(c*100)/100:null};
+  const n2=v=>{if(v==null||v==='')return null;const x=Number(String(v).replace(/[$,\s]/g,''));return isFinite(x)?Math.round(x*100)/100:null;};
+  const c=n2(parsed?parsed.cash:null);
+  return {h:out,cash:c!=null&&c>=0?c:null,pending:n2(parsed?parsed.pending:null)};
 }
 async function handleShots(files){
   if(shotBusy)return;
@@ -924,10 +942,12 @@ async function handleShots(files){
       $('shotStatus').textContent=`읽는 중… (${i+1}/${list.length})`;
       const got=await readShot(list[i]);
       Object.assign(shotRead,got.h);
-      if(got.cash!=null)shotCash=got.cash;
+      if(got.cash!=null)shotCashG=got.cash;
+      if(got.pending!=null)shotPend=got.pending;
     }
+    if(shotCashG!=null||shotPend!=null)shotCash=Math.max(0,Math.round(((shotCashG||0)+(shotPend||0))*100)/100);
     const n=Object.keys(shotRead).length;
-    $('shotStatus').textContent=n?`${n}종목${shotCash!=null?`과 현금 ${fmt$c(shotCash)}`:''}을 읽었습니다.${shotCash==null?' 현금 항목은 찾지 못했습니다.':''} 아래에서 확인하고 적용하세요.`:'종목을 찾지 못했습니다. 보유 목록이 보이게 다시 캡처해 주세요.';
+    $('shotStatus').textContent=n?`${n}종목${shotCash!=null?`과 현금 ${fmt$c(shotCash)}`:''}을 읽었습니다.${shotCash==null?' 현금 항목은 찾지 못했습니다.':''}${shotPend?' 미결제 금액을 반영했습니다.':''} 아래에서 확인하고 적용하세요.`:'종목을 찾지 못했습니다. 보유 목록이 보이게 다시 캡처해 주세요.';
     renderShot();
   }catch(e){$('shotStatus').textContent='읽지 못했습니다: '+((e&&e.message)||e);}
   shotBusy=false;
@@ -951,9 +971,11 @@ function renderCalc(){
   const sv=stockValue(merged), cash=toM($('shotCash').value), ok=sv.miss===0&&sv.n>0;
   if(!ok)shotSeedMode='none';
   const want=shotSeedMode==='total'?sv.sum+cash:shotSeedMode==='stock'?sv.sum:null;
+  const pendLine=(shotPend!=null&&shotPend!==0)
+    ? `<br>스크린샷: 현금 ${fmt$c(shotCashG||0)} ${shotPend<0?'−':'+'} 미결제 ${fmt$c(Math.abs(shotPend))} = <b>${fmt$c(Math.max(0,(shotCashG||0)+shotPend))}</b>` : '';
   $('shotCalc').innerHTML=`주식 평가액 <b class="num">${sv.n?fmt$c(sv.sum):'—'}</b> · 현금 <b class="num">${fmt$c(cash)}</b> · 합계 <b class="num">${sv.n?fmt$c(sv.sum+cash):'—'}</b>`
     +(sv.miss?`<br><span style="color:var(--sell)">가격을 모르는 ${sv.miss}종목이 있어 시드를 자동으로 맞출 수 없습니다. 닫고 “시세 불러오기”를 먼저 눌러 주세요.</span>`
-            :`<br>시드 ${fmt$c(S.seed||0)}${want==null?' (그대로)':` → <b>${fmt$c(want)}</b>`}`);
+            :'')+pendLine+(sv.miss?'':`<br>시드 ${fmt$c(S.seed||0)}${want==null?' (그대로)':` → <b>${fmt$c(want)}</b>`}`);
   document.querySelectorAll('[data-sm]').forEach(b=>{
     b.setAttribute('aria-pressed',b.dataset.sm===shotSeedMode);
     b.disabled=!ok&&b.dataset.sm!=='none';
@@ -961,7 +983,7 @@ function renderCalc(){
 }
 document.querySelectorAll('[data-sm]').forEach(b=>b.onclick=()=>{shotSeedMode=b.dataset.sm;renderCalc();});
 function openShot(){
-  shotRead={};shotCash=null;shotSeedMode='stock';$('shotCash').value=S.cash||'';$('shotStatus').textContent='';$('shotResult').classList.add('hidden');$('shotBody').innerHTML='';
+  shotRead={};shotCash=null;shotCashG=null;shotPend=null;shotSeedMode='stock';$('shotCash').value=S.cash||'';$('shotStatus').textContent='';$('shotResult').classList.add('hidden');$('shotBody').innerHTML='';
   $('shotSheet').classList.add('open');setTimeout(()=>$('shotDrop').focus(),50);
 }
 function closeShot(){$('shotSheet').classList.remove('open');}
